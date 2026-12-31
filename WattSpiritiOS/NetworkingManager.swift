@@ -47,13 +47,10 @@ struct NetworkingManager {
         var chunkStart = calendar.startOfDay(for: startDate)
         let rangeEnd = endDate
 
-        while chunkStart <= rangeEnd {
-            let chunkEnd = calendar.date(byAdding: .day, value: 6, to: chunkStart)!
-            let adjustedEnd = min(chunkEnd, rangeEnd)
-            let dataChunk = try await fetchDataChunk(start: chunkStart, end: adjustedEnd, token: token)
-            results.append(dataChunk)
-            guard let nextStart = calendar.date(byAdding: .day, value: 7, to: chunkStart) else { break }
-            chunkStart = nextStart
+        while chunkStart < rangeEnd {
+            guard let chunkEnd = calendar.date(byAdding: .day, value: 6, to: chunkStart) else { break }
+            results.append(try await fetchDataChunk(start: chunkStart, end: min(chunkEnd, rangeEnd), token: token))
+            chunkStart = chunkEnd
         }
 
         return results

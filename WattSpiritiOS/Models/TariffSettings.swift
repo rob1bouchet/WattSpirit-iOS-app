@@ -26,9 +26,7 @@ struct TariffSettings: Codable, Equatable {
         currencyCode: "EUR"
     )
 
-    func isOffPeak(at date: Date, calendar: Calendar = .current) -> Bool {
-        let components = calendar.dateComponents([.hour, .minute], from: date)
-        let minutes = (components.hour ?? 0) * 60 + (components.minute ?? 0)
+    func isOffPeak(minuteOfDay minutes: Int) -> Bool {
         if offPeakStartMinutes > offPeakEndMinutes {
             return minutes >= offPeakStartMinutes || minutes < offPeakEndMinutes
         }

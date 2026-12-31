@@ -3,120 +3,200 @@
 //  WattSpiritiOS
 //
 
+import Charts
 import SwiftUI
 
 struct TrendsView: View {
     @EnvironmentObject private var session: SessionStore
     @EnvironmentObject private var tariffStore: TariffSettingsStore
     @EnvironmentObject private var store: ConsumptionStore
+    @EnvironmentObject private var weather: WeatherStore
 
-    @State private var heatmapLayout: HeatmapLayout = .week
-    @State private var forecast: ConsumptionForecast?
-    @State private var patternSummary: String?
-
-    private let trendsInterval: DateInterval = {
-        let calendar = Calendar.current
-        let end = Date.now
-        let start = calendar.date(byAdding: .day, value: -89, to: calendar.startOfDay(for: end)) ?? end
-        return DateInterval(start: start, end: end)
-    }()
+    @State private var layout = HeatmapLayout.week
+    @State private var writtenSummary: String?
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Picker("Heat map", selection: $heatmapLayout) {
-                        ForEach(HeatmapLayout.allCases) { layout in
-                            Text(layout.rawValue).tag(layout)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
-                }
-
-                if store.isLoading && store.samples.isEmpty {
-                    Section { ProgressView().frame(maxWidth: .infinity) }
-                } else if let model = heatmapModel {
+                if let report = store.report {
                     Section {
-                        ConsumptionHeatmapView(model: model)
-                            .padding(.vertical, 6)
-                    }
-                }
-
-                if let forecast {
-                    Section("Tomorrow") {
-                        LabeledContent("Expected use") {
-                            Text(String(format: "%.1f kWh", forecast.expectedKWh))
+                        Picker("Heat Map", selection: $layout) {
+                            ForEach(HeatmapLayout.allCases) { Text($0.rawValue).tag($0) }
                         }
-                        Text(forecast.rationale)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        .pickerStyle(.segmented)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
                     }
-                }
-
-                if let patternSummary {
                     Section {
-                        Text(patternSummary)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                        HeatmapView(days: store.days, layout: layout).padding(.vertical, 4)
                     }
+                    if let forecast = report.forecast {
+                        forecastSection(forecast, report: report)
+                    }
+                    patternsSection(report)
+                    analysisSection(report)
                 }
             }
-            .listStyle(.insetGrouped)
             .navigationTitle("Trends")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        Task { await reload(force: true) }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .disabled(store.isLoading)
-                }
+            .toolbarTitleDisplayMode(.inlineLarge)
+            .overlay { placeholder }
+            .refreshable { await load(force: true) }
+            .task { await load(force: false) }
+            .onChange(of: weather.temperatures) { _, temperatures in
+                Task { await store.recompute(tariff: tariffStore.settings, temperatures: temperatures) }
             }
-            .refreshable { await reload(force: true) }
-            .task { await reload(force: false) }
-            .onChange(of: store.dailyBuckets) { _, _ in
-                refreshDerivedInsights()
+            .task(id: store.report?.findings) {
+                writtenSummary = nil
+                guard let findings = store.report?.findings else { return }
+                writtenSummary = await PatternWriter.summary(of: findings)
             }
         }
     }
 
-    private var heatmapModel: HeatmapModel? {
-        ConsumptionHeatmapBuilder.build(samples: store.samples(in: trendsInterval), layout: heatmapLayout)
+    // MARK: - Sections
+
+    private func forecastSection(_ forecast: Forecast, report: TrendsReport) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(EnergyFormatters.kWh(forecast.expectedKWh))
+                        .font(.system(.title, design: .rounded, weight: .semibold))
+                    Text("Likely \(forecast.lowKWh.formatted(.number.precision(.fractionLength(0))))–\(forecast.highKWh.formatted(.number.precision(.fractionLength(0)))) kWh")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+                ForecastChart(days: report.days.suffix(13), forecast: forecast).frame(height: 120)
+            }
+            .padding(.vertical, 4)
+
+            if let celsius = forecast.celsius {
+                LabeledContent("Temperature", value: EnergyFormatters.celsius(celsius))
+            }
+            switch weather.state {
+            case .off: Button("Use Local Weather") { Task { await weather.enable() } }
+            case .loading: LabeledContent("Getting Weather") { ProgressView() }
+            case .failed: Button("Try Local Weather Again") { Task { await weather.enable() } }
+            case .ready: EmptyView()
+            }
+        } header: {
+            Text("Tomorrow")
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Over the last \(forecast.testedDays) days, this forecast was off by \(EnergyFormatters.kWh(forecast.typicalErrorKWh)) on average.")
+                if weather.state == .failed {
+                    Text("Weather isn’t available, so this uses past readings only.")
+                }
+                WeatherCredit()
+            }
+        }
     }
 
-    private func reload(force: Bool) async {
+    private func patternsSection(_ report: TrendsReport) -> some View {
+        Section {
+            if let writtenSummary {
+                Text(writtenSummary)
+            } else {
+                ForEach(report.findings.prefix(3), id: \.self) { Text($0) }
+            }
+        } header: {
+            Text("Patterns")
+        } footer: {
+            if writtenSummary != nil {
+                Text("Summarized on this device by Apple Intelligence.")
+            }
+        }
+    }
+
+    private func analysisSection(_ report: TrendsReport) -> some View {
+        Section("Analysis") {
+            NavigationLink { DailyUseView(report: report) } label: {
+                LabeledContent("Daily Use", value: EnergyFormatters.kWh(report.averageKWh))
+            }
+            NavigationLink { TypicalDayView(report: report) } label: {
+                LabeledContent("Typical Day", value: report.weekdayProfile.max { $0.medianWatts < $1.medianWatts }.map { EnergyFormatters.hour($0.hour) } ?? "")
+            }
+            NavigationLink { AlwaysOnView(report: report) } label: {
+                LabeledContent("Always On", value: EnergyFormatters.watts(report.alwaysOnWatts))
+            }
+            NavigationLink { OffPeakView(report: report) } label: {
+                LabeledContent("Off-Peak Use", value: EnergyFormatters.percent(report.offPeakShare))
+            }
+            if let fit = report.temperatureFit {
+                NavigationLink { TemperatureView(fit: fit) } label: {
+                    LabeledContent("Temperature", value: fit.correlation < -0.4 ? "Strong Link" : "Weak Link")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var placeholder: some View {
+        if store.report == nil {
+            if store.isLoading {
+                ProgressView()
+            } else if let message = store.errorMessage {
+                ContentUnavailableView("Can’t Load Readings", systemImage: "wifi.exclamationmark", description: Text(message))
+            } else {
+                ContentUnavailableView("Not Enough History", systemImage: "calendar", description: Text("Trends appear after a week of readings."))
+            }
+        }
+    }
+
+    private func load(force: Bool) async {
+        await weather.loadIfEnabled(session: session)
         await store.load(
-            interval: trendsInterval,
+            lastDays: ConsumptionStore.trendDays,
             session: session,
             tariff: tariffStore.settings,
+            temperatures: weather.temperatures,
             force: force
-        )
-        await refreshForecast()
-        refreshDerivedInsights()
-    }
-
-    private func refreshDerivedInsights() {
-        let buckets = store.buckets(in: trendsInterval)
-        let insights = ConsumptionInsightsEngine.insights(from: buckets)
-        patternSummary = insights.map(\.detail).joined(separator: " ")
-    }
-
-    private func refreshForecast() async {
-        let nudge = await WeatherAdjustmentService.shared.heatingCoolingNudge()
-        forecast = ConsumptionInsightsEngine.forecastNextDay(
-            from: store.dailyBuckets,
-            weatherNudge: nudge
         )
     }
 }
 
-#Preview {
-    TrendsView()
-        .environmentObject(SessionStore())
-        .environmentObject(TariffSettingsStore())
-        .environmentObject(ConsumptionStore())
+private struct ForecastChart: View {
+    let days: ArraySlice<DayRecord>
+    let forecast: Forecast
+
+    var body: some View {
+        Chart {
+            ForEach(days) { day in
+                BarMark(x: .value("Day", day.day, unit: .day), y: .value("Energy", day.totalKWh), width: .ratio(0.6))
+                    .foregroundStyle(Color.energy.opacity(0.35))
+                    .cornerRadius(3)
+            }
+            BarMark(x: .value("Day", forecast.day, unit: .day), y: .value("Energy", forecast.expectedKWh), width: .ratio(0.6))
+                .foregroundStyle(Color.energy)
+                .cornerRadius(3)
+        }
+        .chartXAxis {
+            AxisMarks(values: .stride(by: .day, count: 7)) {
+                AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+            }
+        }
+        .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
+        .chartYAxisLabel("kWh")
+        .accessibilityLabel("Last two weeks and tomorrow’s forecast")
+    }
+}
+
+/// Apple requires its mark and legal link wherever its weather data appears.
+struct WeatherCredit: View {
+    @EnvironmentObject private var weather: WeatherStore
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        if let attribution = weather.attribution {
+            Link(destination: attribution.legalPageURL) {
+                AsyncImage(url: colorScheme == .dark ? attribution.combinedMarkDarkURL : attribution.combinedMarkLightURL) {
+                    $0.resizable().scaledToFit()
+                } placeholder: {
+                    Text(attribution.serviceName)
+                }
+                .frame(height: 12)
+            }
+            .accessibilityLabel("Weather data sources")
+        }
+    }
 }

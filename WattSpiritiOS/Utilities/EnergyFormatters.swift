@@ -6,38 +6,29 @@
 import Foundation
 
 enum EnergyFormatters {
-    static let watts: NumberFormatter = {
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        f.maximumFractionDigits = 0
-        return f
-    }()
+    static func kWh(_ value: Double) -> String {
+        "\(value.formatted(.number.precision(.fractionLength(1)))) kWh"
+    }
 
-    static let kWh: NumberFormatter = {
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        f.minimumFractionDigits = 1
-        f.maximumFractionDigits = 2
-        return f
-    }()
+    static func watts(_ value: Double) -> String {
+        "\(value.formatted(.number.precision(.fractionLength(0)))) W"
+    }
+
+    static func percent(_ value: Double) -> String {
+        value.formatted(.percent.precision(.fractionLength(0)))
+    }
+
+    static func celsius(_ value: Double) -> String {
+        Measurement(value: value, unit: UnitTemperature.celsius)
+            .formatted(.measurement(width: .abbreviated, usage: .weather, numberFormatStyle: .number.precision(.fractionLength(0))))
+    }
 
     static func currency(_ value: Double, code: String) -> String {
-        let f = NumberFormatter()
-        f.numberStyle = .currency
-        f.currencyCode = code
-        f.maximumFractionDigits = 2
-        return f.string(from: NSNumber(value: value)) ?? String(format: "%.2f", value)
+        value.formatted(.currency(code: code))
     }
 
-    static func dayLabel(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "EEE d MMM"
-        return f.string(from: date)
-    }
-
-    static func monthLabel(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "MMM yyyy"
-        return f.string(from: date)
+    static func hour(_ hour: Int) -> String {
+        let date = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: .now) ?? .now
+        return date.formatted(date: .omitted, time: .shortened)
     }
 }

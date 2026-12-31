@@ -7,95 +7,87 @@ import Foundation
 
 @MainActor
 final class ConsumptionStore: ObservableObject {
-    @Published private(set) var samples: [PowerSample] = []
-    @Published private(set) var summary = ConsumptionSummary.empty
-    @Published private(set) var dailyBuckets: [DailyEnergyBucket] = []
-    @Published private(set) var monthlyBuckets: [MonthlyEnergyBucket] = []
+    static let trendDays = 90
+
+    @Published private(set) var days: [DayRecord] = []
+    @Published private(set) var todayCurve: [PowerPoint] = []
+    @Published private(set) var report: TrendsReport?
     @Published private(set) var isLoading = false
     @Published private(set) var errorMessage: String?
-    @Published private(set) var loadedInterval: DateInterval?
 
+    private var samples: [PowerSample] = []
+    private var loadedStart: Date?
+    private var loadedAt: Date?
+    private var generation = 0
     private let networking = NetworkingManager()
 
     func load(
-        interval: DateInterval,
+        lastDays: Int,
         session: SessionStore,
         tariff: TariffSettings,
+        temperatures: [Date: Double],
         force: Bool = false
     ) async {
-        if session.usesSampleData {
-            await loadSampleData(tariff: tariff, force: force)
-            return
-        }
-
-        if !force, let loadedInterval, loadedInterval.contains(interval.start), loadedInterval.contains(interval.end), !samples.isEmpty {
-            recompute(tariff: tariff)
-            return
-        }
-
-        guard let token = session.token else {
-            errorMessage = NetworkingError.missingToken.localizedDescription
-            return
-        }
+        let now = Date.now
+        let calendar = Calendar.current
+        let start = calendar.date(byAdding: .day, value: 1 - lastDays, to: calendar.startOfDay(for: now)) ?? now
+        if !force, let loadedStart, let loadedAt, loadedStart <= start, now.timeIntervalSince(loadedAt) < 900 { return }
 
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
 
+        let requested = generation
         do {
-            let chunks = try await networking.fetchConsumption(from: interval.start, to: interval.end, token: token)
-            samples = ConsumptionAnalytics.flatten(chunks)
-            loadedInterval = interval
-            recompute(tariff: tariff)
+            let fetched: [PowerSample]
+            if session.usesSampleData {
+                fetched = await Task.detached { SampleData.samples(endingAt: now, dayCount: lastDays) }.value
+            } else if let token = session.token {
+                let chunks = try await networking.fetchConsumption(from: start, to: now, token: token)
+                fetched = await Task.detached { EnergyAnalysis.samples(from: chunks) }.value
+            } else {
+                throw NetworkingError.missingToken
+            }
+            guard requested == generation else { return }
+
+            let earlier = samples.filter { $0.time < start }
+            samples = await Task.detached { EnergyAnalysis.normalized(earlier + fetched) }.value
+            loadedStart = min(loadedStart ?? start, start)
+            loadedAt = now
+            await recompute(tariff: tariff, temperatures: temperatures)
         } catch NetworkingError.missingToken {
             session.signOut()
-            errorMessage = NetworkingError.missingToken.localizedDescription
+        } catch is CancellationError {
+            return
+        } catch let error as URLError where error.code == .cancelled {
+            return
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    func recompute(tariff: TariffSettings) {
-        summary = ConsumptionAnalytics.summary(samples: samples, tariff: tariff)
-        dailyBuckets = ConsumptionAnalytics.dailyBuckets(samples: samples, tariff: tariff)
-        monthlyBuckets = ConsumptionAnalytics.monthlyBuckets(samples: samples, tariff: tariff)
+    func recompute(tariff: TariffSettings, temperatures: [Date: Double]) async {
+        guard !samples.isEmpty else { return }
+        let requested = generation
+        let samples = samples
+        let result = await Task.detached {
+            let days = EnergyAnalysis.dayRecords(samples: samples, tariff: tariff)
+            let curve = EnergyAnalysis.curve(samples: samples, from: Calendar.current.startOfDay(for: .now))
+            return (days, curve, EnergyAnalysis.report(days: days, temperatures: temperatures))
+        }.value
+        guard requested == generation else { return }
+        (days, todayCurve, report) = result
     }
 
-    func samples(in interval: DateInterval) -> [PowerSample] {
-        samples.filter { interval.contains($0.time) }
-    }
-
-    func buckets(in interval: DateInterval) -> [DailyEnergyBucket] {
-        dailyBuckets.filter { interval.contains($0.day) }
-    }
-
-    private func loadSampleData(tariff: TariffSettings, force: Bool) async {
-        if !force, !samples.isEmpty {
-            recompute(tariff: tariff)
-            return
-        }
-
-        isLoading = true
+    /// Clears one account's readings so the next one never sees them.
+    func reset() {
+        generation += 1
+        samples = []
+        days = []
+        todayCurve = []
+        report = nil
+        loadedStart = nil
+        loadedAt = nil
         errorMessage = nil
-        defer { isLoading = false }
-
-        samples = MockConsumptionData.samples(dayCount: 90)
-        if let first = samples.first, let last = samples.last {
-            loadedInterval = DateInterval(start: first.time, end: last.time)
-        }
-        recompute(tariff: tariff)
     }
-}
-
-private extension DateInterval {
-    func contains(_ date: Date) -> Bool {
-        date >= start && date <= end
-    }
-}
-
-extension ConsumptionSummary {
-    static let empty = ConsumptionSummary(
-        sampleCount: 0, totalKWh: 0, offPeakKWh: 0, peakKWh: 0,
-        averageWatts: 0, peakWatts: 0, estimatedPeakCost: 0, estimatedOffPeakCost: 0
-    )
 }

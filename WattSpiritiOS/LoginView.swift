@@ -7,8 +7,6 @@ import SwiftUI
 
 struct LoginView: View {
     @EnvironmentObject private var session: SessionStore
-    @EnvironmentObject private var consumptionStore: ConsumptionStore
-    @EnvironmentObject private var tariffStore: TariffSettingsStore
 
     @State private var username = ""
     @State private var password = ""
@@ -42,7 +40,7 @@ struct LoginView: View {
                         HStack {
                             Spacer()
                             if isSigningIn { ProgressView() }
-                            else { Text("Continue") }
+                            else { Text("Sign In") }
                             Spacer()
                         }
                     }
@@ -50,21 +48,9 @@ struct LoginView: View {
                 }
 
                 Section {
-                    Button("Explore sample data") {
-                        session.enterSampleMode()
-                        Task {
-                            let end = Date.now
-                            let start = Calendar.current.date(byAdding: .day, value: -89, to: Calendar.current.startOfDay(for: end)) ?? end
-                            await consumptionStore.load(
-                                interval: DateInterval(start: start, end: end),
-                                session: session,
-                                tariff: tariffStore.settings,
-                                force: true
-                            )
-                        }
-                    }
+                    Button("Explore Sample Data") { session.enterSampleMode() }
                 } footer: {
-                    Text("Sample data shows the interface with about 90 days of synthetic readings. No account is required.")
+                    Text("See the app with a made-up home. No account needed.")
                 }
             }
             .navigationTitle("WattSpirit")
@@ -89,6 +75,4 @@ struct LoginView: View {
 #Preview {
     LoginView()
         .environmentObject(SessionStore())
-        .environmentObject(ConsumptionStore())
-        .environmentObject(TariffSettingsStore())
 }

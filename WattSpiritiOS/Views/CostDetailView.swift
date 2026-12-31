@@ -6,37 +6,32 @@
 import SwiftUI
 
 struct CostDetailView: View {
-    let summary: ConsumptionSummary
-    let currency: String
+    let totals: EnergyTotals
+
+    @EnvironmentObject private var tariffStore: TariffSettingsStore
 
     var body: some View {
+        let tariff = tariffStore.settings
         List {
             Section {
-                LabeledContent("HP") {
-                    Text(EnergyFormatters.currency(summary.estimatedPeakCost, code: currency))
-                }
-                LabeledContent("HC") {
-                    Text(EnergyFormatters.currency(summary.estimatedOffPeakCost, code: currency))
-                }
-                LabeledContent("Total") {
-                    Text(EnergyFormatters.currency(summary.estimatedTotalCost, code: currency))
-                        .fontWeight(.medium)
-                }
+                row("Peak (HP)", energy: totals.peakKWh, cost: totals.peakKWh * tariff.peakRatePerKWh)
+                row("Off-Peak (HC)", energy: totals.offPeakKWh, cost: totals.offPeakKWh * tariff.offPeakRatePerKWh)
+                LabeledContent("Total", value: EnergyFormatters.currency(totals.cost(tariff), code: tariff.currencyCode))
+                    .fontWeight(.semibold)
             } footer: {
-                Text("Estimates use the rates in Settings.")
-            }
-
-            Section {
-                LabeledContent("HP energy") {
-                    Text(String(format: "%.1f kWh", summary.peakKWh))
-                }
-                LabeledContent("HC energy") {
-                    Text(String(format: "%.1f kWh", summary.offPeakKWh))
-                }
+                Text("Uses the rates and off-peak hours in Settings. Standing charges aren’t included.")
             }
         }
-        .listStyle(.insetGrouped)
-        .navigationTitle("Cost")
+        .navigationTitle("Estimated Cost")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func row(_ title: String, energy: Double, cost: Double) -> some View {
+        LabeledContent {
+            Text(EnergyFormatters.currency(cost, code: tariffStore.settings.currencyCode))
+        } label: {
+            Text(title)
+            Text(EnergyFormatters.kWh(energy))
+        }
     }
 }

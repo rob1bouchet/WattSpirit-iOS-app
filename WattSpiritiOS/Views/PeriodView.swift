@@ -16,170 +16,129 @@ struct PeriodView: View {
     @EnvironmentObject private var session: SessionStore
     @EnvironmentObject private var tariffStore: TariffSettingsStore
     @EnvironmentObject private var store: ConsumptionStore
+    @EnvironmentObject private var weather: WeatherStore
 
-    @State private var scope: Scope = .week
+    @State private var scope = Scope.week
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Picker("Scope", selection: $scope) {
-                        ForEach(Scope.allCases) { scope in
-                            Text(scope.rawValue).tag(scope)
-                        }
+                    Picker("Period", selection: $scope) {
+                        ForEach(Scope.allCases) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                    .listRowInsets(EdgeInsets())
                 }
 
-                if store.isLoading && store.samples.isEmpty {
+                if !scopedDays.isEmpty {
                     Section {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                    }
-                } else if let error = store.errorMessage {
-                    Section {
-                        Text(error)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                } else if scopedSamples.isEmpty {
-                    Section {
-                        ContentUnavailableView {
-                            Label("No Data", systemImage: "bolt.slash")
-                        } description: {
-                            Text("Pull to refresh when you are connected.")
+                        VStack(alignment: .leading, spacing: 16) {
+                            headline
+                            chart.frame(height: 200)
                         }
+                        .padding(.vertical, 4)
                     }
-                } else {
-                    heroSection
-                    chartSection
-                    if scopedSummary.totalKWh > 0 {
-                        Section {
-                            NavigationLink {
-                                CostDetailView(summary: scopedSummary, currency: tariffStore.settings.currencyCode)
-                            } label: {
-                                LabeledContent("Estimated cost") {
-                                    Text(EnergyFormatters.currency(scopedSummary.estimatedTotalCost, code: tariffStore.settings.currencyCode))
-                                }
+                    Section {
+                        NavigationLink {
+                            CostDetailView(totals: totals)
+                        } label: {
+                            LabeledContent("Estimated Cost") {
+                                Text(EnergyFormatters.currency(totals.cost(tariffStore.settings), code: tariffStore.settings.currencyCode))
                             }
                         }
+                        LabeledContent("Highest Power", value: EnergyFormatters.watts(Double(totals.peakWatts)))
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .listSectionSpacing(.compact)
             .navigationTitle("Summary")
-            .navigationBarTitleDisplayMode(.large)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if session.usesSampleData {
-                    Text("Sample data")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .background(.bar)
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        Task { await reload(force: true) }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .disabled(store.isLoading)
-                    .accessibilityLabel("Refresh")
-                }
-            }
-            .refreshable { await reload(force: true) }
-            .task(id: scope) { await reload(force: false) }
-            .onChange(of: tariffStore.settings) { _, _ in
-                store.recompute(tariff: tariffStore.settings)
-            }
+            .toolbarTitleDisplayMode(.inlineLarge)
+            .overlay { placeholder }
+            .refreshable { await load(force: true) }
+            .task { await load(force: false) }
         }
     }
 
-    private var heroSection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(formattedKWh(scopedSummary.totalKWh))
-                    .font(.system(.largeTitle, design: .rounded, weight: .semibold))
-                    .accessibilityLabel("\(formattedKWh(scopedSummary.totalKWh)) used")
-
-                Text(scope == .day ? "Today" : "Past 7 days")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-
-                if scopedSummary.peakWatts > 0 {
-                    Text("Peak \(EnergyFormatters.watts.string(from: NSNumber(value: scopedSummary.peakWatts)) ?? "0") W")
-                        .font(.footnote)
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            .padding(.vertical, 4)
+    private var headline: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(EnergyFormatters.kWh(totals.totalKWh))
+                .font(.system(.largeTitle, design: .rounded, weight: .semibold))
+            Text((scope == .day ? "Today" : "Last 7 Days") + (session.usesSampleData ? " · Sample Data" : ""))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
         }
+        .accessibilityElement(children: .combine)
     }
 
-    private var chartSection: some View {
-        Section {
-            Chart(scopedSamples) { sample in
-                LineMark(
-                    x: .value("Time", sample.time),
-                    y: .value("Watts", sample.watts)
-                )
-                .interpolationMethod(.catmullRom)
-                .foregroundStyle(Color.accentColor.opacity(0.9))
-            }
-            .chartYAxis(.hidden)
-            .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: 4)) {
-                    AxisValueLabel(format: scope == .day ? .dateTime.hour() : .dateTime.month().day())
-                }
-            }
-            .frame(height: 200)
-        }
-    }
-
-    private var scopedInterval: DateInterval {
-        let calendar = Calendar.current
-        let end = Date.now
+    @ViewBuilder
+    private var chart: some View {
         switch scope {
         case .day:
-            let start = calendar.startOfDay(for: end)
-            return DateInterval(start: start, end: end)
+            Chart(store.todayCurve) { point in
+                AreaMark(x: .value("Time", point.time), y: .value("Power", point.watts / 1000))
+                    .foregroundStyle(Color.energy.opacity(0.15))
+                LineMark(x: .value("Time", point.time), y: .value("Power", point.watts / 1000))
+                    .foregroundStyle(Color.energy)
+            }
+            .chartXScale(domain: dayDomain)
+            .chartXAxis {
+                AxisMarks(values: .stride(by: .hour, count: 6)) {
+                    AxisGridLine()
+                    AxisValueLabel(format: .dateTime.hour())
+                }
+            }
+            .chartYAxisLabel("kW")
         case .week:
-            let start = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: end)) ?? end
-            return DateInterval(start: start, end: end)
+            Chart(scopedDays) { day in
+                BarMark(x: .value("Day", day.day, unit: .day), y: .value("Energy", day.totalKWh), width: .ratio(0.6))
+                    .foregroundStyle(Color.energy)
+                    .cornerRadius(4)
+            }
+            .chartXAxis {
+                AxisMarks(values: .stride(by: .day)) {
+                    AxisValueLabel(format: .dateTime.weekday(.abbreviated), centered: true)
+                }
+            }
+            .chartYAxisLabel("kWh")
         }
     }
 
-    private var scopedSamples: [PowerSample] {
-        store.samples(in: scopedInterval)
+    @ViewBuilder
+    private var placeholder: some View {
+        if scopedDays.isEmpty {
+            if store.isLoading {
+                ProgressView()
+            } else if let message = store.errorMessage {
+                ContentUnavailableView("Can’t Load Readings", systemImage: "wifi.exclamationmark", description: Text(message))
+            } else {
+                ContentUnavailableView("No Readings", systemImage: "bolt.slash", description: Text("Pull down to refresh."))
+            }
+        }
     }
 
-    private var scopedSummary: ConsumptionSummary {
-        ConsumptionAnalytics.summary(samples: scopedSamples, tariff: tariffStore.settings)
+    private var dayDomain: ClosedRange<Date> {
+        let start = Calendar.current.startOfDay(for: .now)
+        return start...(Calendar.current.date(byAdding: .day, value: 1, to: start) ?? .now)
     }
 
-    private func reload(force: Bool) async {
+    private var scopedDays: [DayRecord] {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        let start = scope == .day ? today : calendar.date(byAdding: .day, value: -6, to: today) ?? today
+        return store.days.filter { $0.day >= start }
+    }
+
+    private var totals: EnergyTotals { EnergyTotals(scopedDays) }
+
+    private func load(force: Bool) async {
         await store.load(
-            interval: scopedInterval,
+            lastDays: 7,
             session: session,
             tariff: tariffStore.settings,
+            temperatures: weather.temperatures,
             force: force
         )
     }
-
-    private func formattedKWh(_ value: Double) -> String {
-        let number = EnergyFormatters.kWh.string(from: NSNumber(value: value)) ?? "0"
-        return "\(number) kWh"
-    }
-}
-
-#Preview {
-    PeriodView()
-        .environmentObject(SessionStore())
-        .environmentObject(TariffSettingsStore())
-        .environmentObject(ConsumptionStore())
 }
