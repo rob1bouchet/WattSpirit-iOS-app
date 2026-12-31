@@ -2,16 +2,25 @@
 //  NetworkingManager.swift
 //  WattSpiritiOS
 //
-//  Created by Robin Bouchet on 17/05/2025.
-//
 
 import Foundation
 
-class NetworkingManager {
-    
+enum NetworkingError: LocalizedError {
+    case missingToken
+    case badResponse
+
+    var errorDescription: String? {
+        switch self {
+        case .missingToken: return "Session expired. Please sign in again."
+        case .badResponse: return "The server returned an unexpected response."
+        }
+    }
+}
+
+struct NetworkingManager {
     static let loginURL = URL(string: "https://my.wattspirit.com/api/")!
-    
-    func login(username: String, password: String) async throws {
+
+    func login(username: String, password: String) async throws -> String {
         let credentials = "\(username):\(password)"
         guard let encodedCredentials = credentials.data(using: .utf8)?.base64EncodedString() else {
             throw URLError(.badURL)
@@ -24,35 +33,25 @@ class NetworkingManager {
         request.setValue("https://my.wattspirit.com/front/", forHTTPHeaderField: "Referer")
 
         let (data, response) = try await URLSession.shared.data(for: request)
-        print("Response: \(response)")
-        print("Data: \(String(data: data, encoding: .utf8) ?? "")")
-
         guard let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) else {
-            throw URLError(.badServerResponse)
+            throw NetworkingError.badResponse
         }
 
-        let decoder = JSONDecoder()
-        let loginResponse = try decoder.decode(LoginResponse.self, from: data)
-        print("Login successful, token: \(loginResponse.token)")
-        UserDefaults.standard.set(loginResponse.token, forKey: "token")
+        let loginResponse = try JSONDecoder().decode(LoginResponse.self, from: data)
+        return loginResponse.token
     }
 
-    func refreshToken() {
-        // To be implemented
-    }
-
-    func getData(startDate: Date, endDate: Date) async throws -> [ConsumptionData] {
+    func fetchConsumption(from startDate: Date, to endDate: Date, token: String) async throws -> [ConsumptionData] {
         let calendar = Calendar(identifier: .iso8601)
         var results: [ConsumptionData] = []
+        var chunkStart = calendar.startOfDay(for: startDate)
+        let rangeEnd = endDate
 
-        var chunkStart = startDate
-
-        while chunkStart < endDate {
+        while chunkStart <= rangeEnd {
             let chunkEnd = calendar.date(byAdding: .day, value: 6, to: chunkStart)!
-            let adjustedEnd = min(chunkEnd, endDate)
-            let dataChunk = try await fetchDataChunk(start: chunkStart, end: adjustedEnd)
+            let adjustedEnd = min(chunkEnd, rangeEnd)
+            let dataChunk = try await fetchDataChunk(start: chunkStart, end: adjustedEnd, token: token)
             results.append(dataChunk)
-
             guard let nextStart = calendar.date(byAdding: .day, value: 7, to: chunkStart) else { break }
             chunkStart = nextStart
         }
@@ -60,7 +59,7 @@ class NetworkingManager {
         return results
     }
 
-    private func fetchDataChunk(start: Date, end: Date) async throws -> ConsumptionData {
+    private func fetchDataChunk(start: Date, end: Date, token: String) async throws -> ConsumptionData {
         let startTimestamp = Int(start.timeIntervalSince1970)
         let endTimestamp = Int(end.timeIntervalSince1970)
 
@@ -72,19 +71,19 @@ class NetworkingManager {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-
-        if let token = UserDefaults.standard.string(forKey: "token") {
-            request.setValue("\(token)", forHTTPHeaderField: "Authorization")
-        }
+        request.setValue(token, forHTTPHeaderField: "Authorization")
 
         let (data, response) = try await URLSession.shared.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) else {
-            throw URLError(.badServerResponse)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw NetworkingError.badResponse
+        }
+        if httpResponse.statusCode == 401 {
+            throw NetworkingError.missingToken
+        }
+        guard (200...299).contains(httpResponse.statusCode) else {
+            throw NetworkingError.badResponse
         }
 
-        let decoder = JSONDecoder()
-        let chunk = try decoder.decode(ConsumptionData.self, from: data)
-        return chunk
+        return try JSONDecoder().decode(ConsumptionData.self, from: data)
     }
 }

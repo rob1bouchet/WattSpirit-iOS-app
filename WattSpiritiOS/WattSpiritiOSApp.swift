@@ -2,30 +2,25 @@
 //  WattSpiritiOSApp.swift
 //  WattSpiritiOS
 //
-//  Created by Robin Bouchet on 17/05/2025.
-//
 
 import SwiftUI
 
 @main
 struct WattSpiritiOSApp: App {
-    
-    @StateObject private var navManager = NavigationManager()
-    
+    @StateObject private var session = SessionStore()
+    @StateObject private var tariffStore = TariffSettingsStore()
+
     var body: some Scene {
         WindowGroup {
-            NavigationStack(path: $navManager.path) {
-                LoginView()
-                    .navigationDestination(for: AppScreen.self) { screen in
-                        switch screen {
-                        case .login:
-                            LoginView()
-                        case .data:
-                            DataView()
-                        }
-                    }
+            Group {
+                if session.isAuthenticated {
+                    MainTabView()
+                } else {
+                    LoginView()
+                }
             }
-            .environmentObject(navManager)
+            .environmentObject(session)
+            .environmentObject(tariffStore)
         }
     }
 }
