@@ -228,7 +228,7 @@ enum EnergyAnalysis {
                 result.append("Weekend days use \(percent(abs(ratio))) \(ratio > 0 ? "more" : "less") than weekdays.")
             }
         }
-        result.append("Always-on devices draw about \(Int(alwaysOn.rounded())) W, \(percent(alwaysOnShare)) of recent use.")
+        result.append("Power rarely drops below \(EnergyFormatters.watts(alwaysOn)), which is \(percent(alwaysOnShare)) of recent use.")
         if let latest = unusual.first {
             let gap = latest.totalKWh - latest.expectedKWh
             let date = latest.day.formatted(.dateTime.day().month(.wide))

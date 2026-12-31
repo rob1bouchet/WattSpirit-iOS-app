@@ -55,6 +55,7 @@ struct PeriodView: View {
             .listSectionSpacing(.compact)
             .navigationTitle("Summary")
             .toolbarTitleDisplayMode(.inlineLarge)
+            .contentMargins(.top, 8, for: .scrollContent)
             .overlay { placeholder }
             .refreshable { await load(force: true) }
             .task { await load(force: false) }
