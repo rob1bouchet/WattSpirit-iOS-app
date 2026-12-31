@@ -23,6 +23,11 @@ final class ConsumptionStore: ObservableObject {
         tariff: TariffSettings,
         force: Bool = false
     ) async {
+        if session.usesSampleData {
+            await loadSampleData(tariff: tariff, force: force)
+            return
+        }
+
         if !force, let loadedInterval, loadedInterval.contains(interval.start), loadedInterval.contains(interval.end), !samples.isEmpty {
             recompute(tariff: tariff)
             return
@@ -62,6 +67,23 @@ final class ConsumptionStore: ObservableObject {
 
     func buckets(in interval: DateInterval) -> [DailyEnergyBucket] {
         dailyBuckets.filter { interval.contains($0.day) }
+    }
+
+    private func loadSampleData(tariff: TariffSettings, force: Bool) async {
+        if !force, !samples.isEmpty {
+            recompute(tariff: tariff)
+            return
+        }
+
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+
+        samples = MockConsumptionData.samples(dayCount: 90)
+        if let first = samples.first, let last = samples.last {
+            loadedInterval = DateInterval(start: first.time, end: last.time)
+        }
+        recompute(tariff: tariff)
     }
 }
 

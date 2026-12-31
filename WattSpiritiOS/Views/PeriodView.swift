@@ -71,6 +71,16 @@ struct PeriodView: View {
             .listStyle(.insetGrouped)
             .navigationTitle("Summary")
             .navigationBarTitleDisplayMode(.large)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if session.usesSampleData {
+                    Text("Sample data")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(.bar)
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {

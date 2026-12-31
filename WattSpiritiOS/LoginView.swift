@@ -7,6 +7,8 @@ import SwiftUI
 
 struct LoginView: View {
     @EnvironmentObject private var session: SessionStore
+    @EnvironmentObject private var consumptionStore: ConsumptionStore
+    @EnvironmentObject private var tariffStore: TariffSettingsStore
 
     @State private var username = ""
     @State private var password = ""
@@ -46,6 +48,24 @@ struct LoginView: View {
                     }
                     .disabled(username.isEmpty || password.isEmpty || isSigningIn)
                 }
+
+                Section {
+                    Button("Explore sample data") {
+                        session.enterSampleMode()
+                        Task {
+                            let end = Date.now
+                            let start = Calendar.current.date(byAdding: .day, value: -89, to: Calendar.current.startOfDay(for: end)) ?? end
+                            await consumptionStore.load(
+                                interval: DateInterval(start: start, end: end),
+                                session: session,
+                                tariff: tariffStore.settings,
+                                force: true
+                            )
+                        }
+                    }
+                } footer: {
+                    Text("Sample data shows the interface with about 90 days of synthetic readings. No account is required.")
+                }
             }
             .navigationTitle("WattSpirit")
             .navigationBarTitleDisplayMode(.large)
@@ -69,4 +89,6 @@ struct LoginView: View {
 #Preview {
     LoginView()
         .environmentObject(SessionStore())
+        .environmentObject(ConsumptionStore())
+        .environmentObject(TariffSettingsStore())
 }
