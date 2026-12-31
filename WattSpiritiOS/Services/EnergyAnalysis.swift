@@ -122,6 +122,8 @@ enum EnergyAnalysis {
         let unusual = unusualDays(days: days, fit: fit)
         let weekdayProfile = profile(weekdays)
 
+        let findings = findings(weekdays: weekdays, weekends: weekends, recentChange: recentChange, fit: fit, unusual: unusual)
+
         return TrendsReport(
             days: days,
             rollingAverage: days.indices.dropFirst(6).map {
@@ -138,11 +140,8 @@ enum EnergyAnalysis {
             alwaysOnWatts: alwaysOn,
             alwaysOnShare: alwaysOnShare,
             offPeakShare: split.offPeakKWh / max(split.totalKWh, 0.01),
-            findings: findings(
-                weekdays: weekdays, weekends: weekends, profile: weekdayProfile,
-                alwaysOn: alwaysOn, alwaysOnShare: alwaysOnShare,
-                recentChange: recentChange, fit: fit, unusual: unusual
-            )
+            findings: findings,
+            modelFacts: findings + routineFacts(profile: weekdayProfile, alwaysOn: alwaysOn, share: alwaysOnShare)
         )
     }
 
@@ -208,32 +207,45 @@ enum EnergyAnalysis {
     }
 
     private static func findings(
-        weekdays: [DayRecord], weekends: [DayRecord], profile: [HourBand],
-        alwaysOn: Double, alwaysOnShare: Double, recentChange: Double?,
+        weekdays: [DayRecord], weekends: [DayRecord], recentChange: Double?,
         fit: TemperatureFit?, unusual: [UnusualDay]
     ) -> [String] {
         var result: [String] = []
         if let recentChange, abs(recentChange) >= 0.05 {
-            result.append("The last 7 days used \(percent(abs(recentChange))) \(recentChange > 0 ? "more" : "less") than the 7 before.")
+            let amount = EnergyFormatters.percent(abs(recentChange))
+            result.append(recentChange > 0
+                ? String(localized: "The last 7 days used \(amount) more than the 7 before.")
+                : String(localized: "The last 7 days used \(amount) less than the 7 before."))
         }
         if let fit, fit.correlation < -0.4 {
-            result.append("Each degree colder adds about \(kWh(-fit.slope)) a day.")
-        }
-        if let busiest = profile.max(by: { $0.medianWatts < $1.medianWatts }) {
-            result.append("On weekdays, use usually peaks around \(clock(busiest.hour)).")
+            result.append(String(localized: "Each degree colder adds about \(EnergyFormatters.kWh(-fit.slope)) a day."))
         }
         if !weekdays.isEmpty, !weekends.isEmpty {
             let ratio = mean(weekends.map(\.totalKWh)) / max(mean(weekdays.map(\.totalKWh)), 0.01) - 1
+            let amount = EnergyFormatters.percent(abs(ratio))
             if abs(ratio) >= 0.05 {
-                result.append("Weekend days use \(percent(abs(ratio))) \(ratio > 0 ? "more" : "less") than weekdays.")
+                result.append(ratio > 0
+                    ? String(localized: "Weekend days use \(amount) more than weekdays.")
+                    : String(localized: "Weekend days use \(amount) less than weekdays."))
             }
         }
-        result.append("Power rarely drops below \(EnergyFormatters.watts(alwaysOn)), which is \(percent(alwaysOnShare)) of recent use.")
         if let latest = unusual.first {
             let gap = latest.totalKWh - latest.expectedKWh
+            let amount = EnergyFormatters.kWh(abs(gap))
             let date = latest.day.formatted(.dateTime.day().month(.wide))
-            result.append("\(date) used \(kWh(abs(gap))) \(gap > 0 ? "more" : "less") than expected.")
+            result.append(gap > 0
+                ? String(localized: "\(date) used \(amount) more than expected.")
+                : String(localized: "\(date) used \(amount) less than expected."))
         }
+        return result
+    }
+
+    private static func routineFacts(profile: [HourBand], alwaysOn: Double, share: Double) -> [String] {
+        var result: [String] = []
+        if let busiest = profile.max(by: { $0.medianWatts < $1.medianWatts }) {
+            result.append(String(localized: "On weekdays, use usually peaks around \(EnergyFormatters.hour(busiest.hour))."))
+        }
+        result.append(String(localized: "Power rarely drops below \(EnergyFormatters.power(alwaysOn)), which is \(EnergyFormatters.percent(share)) of recent use."))
         return result
     }
 
@@ -368,8 +380,4 @@ enum EnergyAnalysis {
         guard lower + 1 < sorted.count else { return last }
         return sorted[lower] + (sorted[lower + 1] - sorted[lower]) * (position - Double(lower))
     }
-
-    private static func percent(_ value: Double) -> String { EnergyFormatters.percent(value) }
-    private static func kWh(_ value: Double) -> String { EnergyFormatters.kWh(value) }
-    private static func clock(_ hour: Int) -> String { EnergyFormatters.hour(hour) }
 }

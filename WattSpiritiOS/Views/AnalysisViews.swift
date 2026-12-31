@@ -8,10 +8,10 @@ import SwiftUI
 
 /// One question, one chart, a few supporting figures.
 private struct AnalysisPage<ChartContent: View, Rows: View>: View {
-    let title: String
+    let title: LocalizedStringKey
     let value: String
     let caption: String
-    let note: String
+    let note: LocalizedStringKey
     @ViewBuilder let chart: ChartContent
     @ViewBuilder let rows: Rows
 
@@ -34,6 +34,7 @@ private struct AnalysisPage<ChartContent: View, Rows: View>: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .sensoryFeedback(.selection, trigger: caption)
     }
 }
 
@@ -48,27 +49,43 @@ private extension View {
     }
 }
 
+private extension [DayRecord] {
+    func day(at date: Date?) -> DayRecord? {
+        date.flatMap { date in first { Calendar.current.isDate($0.day, inSameDayAs: date) } }
+    }
+}
+
+private func longDate(_ date: Date) -> String {
+    date.formatted(.dateTime.weekday(.wide).day().month(.wide))
+}
+
+private let trendStroke = StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round)
+
 struct DailyUseView: View {
     let report: TrendsReport
+    @State private var selectedDate: Date?
+
+    private var selected: DayRecord? { report.days.day(at: selectedDate) }
 
     var body: some View {
         AnalysisPage(
             title: "Daily Use",
-            value: EnergyFormatters.kWh(report.averageKWh),
-            caption: "Average over \(report.days.count) days",
+            value: EnergyFormatters.kWh(selected?.totalKWh ?? report.averageKWh),
+            caption: selected.map { longDate($0.day) } ?? String(localized: "Average over \(report.days.count) days"),
             note: "Bars show each day. The line is the 7-day average."
         ) {
             Chart {
                 ForEach(report.days) { day in
                     BarMark(x: .value("Day", day.day, unit: .day), y: .value("Energy", day.totalKWh))
-                        .foregroundStyle(Color.energy.opacity(0.3))
+                        .foregroundStyle(Color.energy.opacity(day == selected ? 1 : 0.3))
                 }
                 ForEach(report.rollingAverage) { point in
                     LineMark(x: .value("Day", point.day, unit: .day), y: .value("7-Day Average", point.value))
                         .foregroundStyle(Color.energy)
-                        .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .lineStyle(trendStroke)
                 }
             }
+            .chartXSelection(value: $selectedDate)
             .monthAxis()
             .chartYAxisLabel("kWh")
         } rows: {
@@ -85,7 +102,7 @@ struct DailyUseView: View {
                         LabeledContent {
                             Text(EnergyFormatters.kWh(day.totalKWh))
                         } label: {
-                            Text(day.day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                            Text(longDate(day.day))
                             Text("Expected \(EnergyFormatters.kWh(day.expectedKWh))")
                         }
                     }
@@ -98,29 +115,44 @@ struct DailyUseView: View {
 struct TypicalDayView: View {
     let report: TrendsReport
     @State private var showsWeekend = false
+    @State private var selectedHour: Int?
 
     private var profile: [HourBand] { showsWeekend ? report.weekendProfile : report.weekdayProfile }
     private var busiest: HourBand? { profile.max { $0.medianWatts < $1.medianWatts } }
     private var quietest: HourBand? { profile.min { $0.medianWatts < $1.medianWatts } }
+    private var selected: HourBand? { selectedHour.flatMap { hour in profile.first { $0.hour == hour } } }
+
+    private var caption: String {
+        if let selected { return EnergyFormatters.hour(selected.hour) }
+        return showsWeekend ? String(localized: "Busiest weekend hour") : String(localized: "Busiest weekday hour")
+    }
 
     var body: some View {
         AnalysisPage(
             title: "Typical Day",
-            value: busiest.map { EnergyFormatters.hour($0.hour) } ?? "–",
-            caption: showsWeekend ? "Busiest weekend hour" : "Busiest weekday hour",
+            value: selected.map { EnergyFormatters.power($0.medianWatts) } ?? busiest.map { EnergyFormatters.hour($0.hour) } ?? "–",
+            caption: caption,
             note: "The line is the middle day. The shaded area covers 8 days out of 10."
         ) {
-            Chart(profile) { hour in
-                AreaMark(
-                    x: .value("Hour", hour.hour),
-                    yStart: .value("Low", hour.lowWatts / 1000),
-                    yEnd: .value("High", hour.highWatts / 1000)
-                )
-                .foregroundStyle(Color.energy.opacity(0.15))
-                LineMark(x: .value("Hour", hour.hour), y: .value("Typical", hour.medianWatts / 1000))
-                    .foregroundStyle(Color.energy)
-                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            Chart {
+                ForEach(profile) { hour in
+                    AreaMark(
+                        x: .value("Hour", hour.hour),
+                        yStart: .value("Low", hour.lowWatts / 1000),
+                        yEnd: .value("High", hour.highWatts / 1000)
+                    )
+                    .foregroundStyle(Color.energy.opacity(0.15))
+                    LineMark(x: .value("Hour", hour.hour), y: .value("Typical", hour.medianWatts / 1000))
+                        .foregroundStyle(Color.energy)
+                        .lineStyle(trendStroke)
+                }
+                if let selected {
+                    RuleMark(x: .value("Hour", selected.hour)).foregroundStyle(Color.secondary.opacity(0.5))
+                    PointMark(x: .value("Hour", selected.hour), y: .value("Typical", selected.medianWatts / 1000))
+                        .foregroundStyle(Color.energy)
+                }
             }
+            .chartXSelection(value: $selectedHour)
             .chartXScale(domain: 0...23)
             .chartXAxis {
                 AxisMarks(values: [0, 6, 12, 18]) { value in
@@ -135,8 +167,8 @@ struct TypicalDayView: View {
                     Text("Weekdays").tag(false)
                     Text("Weekends").tag(true)
                 }
-                if let busiest { LabeledContent("Busiest Hour", value: EnergyFormatters.watts(busiest.medianWatts)) }
-                if let quietest { LabeledContent("Quietest Hour", value: EnergyFormatters.watts(quietest.medianWatts)) }
+                if let busiest { LabeledContent("Busiest Hour", value: EnergyFormatters.power(busiest.medianWatts)) }
+                if let quietest { LabeledContent("Quietest Hour", value: EnergyFormatters.power(quietest.medianWatts)) }
             }
         }
     }
@@ -145,6 +177,9 @@ struct TypicalDayView: View {
 struct AlwaysOnView: View {
     let report: TrendsReport
     @EnvironmentObject private var tariffStore: TariffSettingsStore
+    @State private var selectedDate: Date?
+
+    private var selected: DayRecord? { report.days.day(at: selectedDate) }
 
     private var yearlyCost: Double {
         let tariff = tariffStore.settings
@@ -157,24 +192,42 @@ struct AlwaysOnView: View {
     var body: some View {
         AnalysisPage(
             title: "Always On",
-            value: EnergyFormatters.watts(report.alwaysOnWatts),
-            caption: "Last 14 days",
+            value: EnergyFormatters.power(selected?.alwaysOnWatts ?? report.alwaysOnWatts),
+            caption: selected.map { longDate($0.day) } ?? String(localized: "Typical over the last 14 days"),
             note: "The power your home rarely drops below, such as the fridge, router and devices on standby. Electric heating can raise it in winter."
         ) {
-            Chart(report.days) { day in
-                LineMark(x: .value("Day", day.day, unit: .day), y: .value("Power", day.alwaysOnWatts))
-                    .foregroundStyle(Color.energy)
-                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
+            Chart {
+                // The two stretches share a day so the line stays joined.
+                ForEach(report.days.dropLast(13)) { line($0, series: "Earlier").foregroundStyle(Color.energy.opacity(0.3)) }
+                ForEach(report.days.suffix(14)) { line($0, series: "Recent").foregroundStyle(Color.energy) }
+                if let selected {
+                    PointMark(x: .value("Day", selected.day, unit: .day), y: .value("Power", selected.alwaysOnWatts))
+                        .foregroundStyle(Color.energy)
+                }
             }
+            .chartXSelection(value: $selectedDate)
             .chartYScale(domain: .automatic(includesZero: true))
             .monthAxis()
             .chartYAxisLabel("W")
         } rows: {
             Section {
                 LabeledContent("Share of Recent Use", value: EnergyFormatters.percent(report.alwaysOnShare))
-                LabeledContent("Cost per Year", value: EnergyFormatters.currency(yearlyCost, code: tariffStore.settings.currencyCode))
+                LabeledContent("Cost per Year") {
+                    Text("About \(EnergyFormatters.roughCurrency(yearlyCost, code: tariffStore.settings.currencyCode))")
+                }
+            } footer: {
+                Text("If it stayed at this level all year.")
             }
         }
+    }
+
+    private func line(_ day: DayRecord, series: String) -> some ChartContent {
+        LineMark(
+            x: .value("Day", day.day, unit: .day),
+            y: .value("Power", day.alwaysOnWatts),
+            series: .value("Period", series)
+        )
+        .lineStyle(trendStroke)
     }
 }
 
@@ -184,19 +237,21 @@ struct OffPeakView: View {
 
     var body: some View {
         let tariff = tariffStore.settings
+        let offPeak = String(localized: "Off-Peak (HC)")
+        let peak = String(localized: "Peak (HP)")
         AnalysisPage(
             title: "Off-Peak Use",
             value: EnergyFormatters.percent(report.offPeakShare),
-            caption: "Of energy used off-peak",
+            caption: String(localized: "Of energy used off-peak"),
             note: "Complete weeks only, using the off-peak hours in Settings."
         ) {
             Chart(report.weeks) { week in
                 BarMark(x: .value("Week", week.weekStart, unit: .weekOfYear), y: .value("Energy", week.offPeakKWh), width: .ratio(0.65))
-                    .foregroundStyle(by: .value("Rate", "Off-Peak (HC)"))
+                    .foregroundStyle(by: .value("Rate", offPeak))
                 BarMark(x: .value("Week", week.weekStart, unit: .weekOfYear), y: .value("Energy", week.peakKWh), width: .ratio(0.65))
-                    .foregroundStyle(by: .value("Rate", "Peak (HP)"))
+                    .foregroundStyle(by: .value("Rate", peak))
             }
-            .chartForegroundStyleScale(["Off-Peak (HC)": Color.energy, "Peak (HP)": Color.energy.opacity(0.3)])
+            .chartForegroundStyleScale([offPeak: Color.energy, peak: Color.energy.opacity(0.3)])
             .monthAxis()
             .chartYAxisLabel("kWh")
         } rows: {
@@ -223,7 +278,9 @@ struct TemperatureView: View {
         AnalysisPage(
             title: "Temperature",
             value: EnergyFormatters.kWh(abs(fit.slope)),
-            caption: fit.slope < 0 ? "More per day for each degree colder" : "More per day for each degree warmer",
+            caption: fit.slope < 0
+                ? String(localized: "More per day for each degree colder")
+                : String(localized: "More per day for each degree warmer"),
             note: "Each dot is a day. The line shows how use changes with the average outdoor temperature."
         ) {
             Chart {
@@ -235,7 +292,7 @@ struct TemperatureView: View {
                 ForEach(range, id: \.self) { celsius in
                     LineMark(x: .value("Temperature", celsius), y: .value("Trend", fit.kWh(at: celsius)))
                         .foregroundStyle(Color.energy)
-                        .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .lineStyle(trendStroke)
                 }
             }
             .chartXScale(domain: .automatic(includesZero: false))

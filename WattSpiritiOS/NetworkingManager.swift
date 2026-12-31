@@ -6,13 +6,15 @@
 import Foundation
 
 enum NetworkingError: LocalizedError {
+    case wrongCredentials
     case missingToken
     case badResponse
 
     var errorDescription: String? {
         switch self {
-        case .missingToken: return "Session expired. Please sign in again."
-        case .badResponse: return "The server returned an unexpected response."
+        case .wrongCredentials: String(localized: "Incorrect username or password.")
+        case .missingToken: String(localized: "Your session ended. Sign in again.")
+        case .badResponse: String(localized: "WattSpirit isn’t responding. Try again later.")
         }
     }
 }
@@ -33,9 +35,9 @@ struct NetworkingManager {
         request.setValue("https://my.wattspirit.com/front/", forHTTPHeaderField: "Referer")
 
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) else {
-            throw NetworkingError.badResponse
-        }
+        guard let httpResponse = response as? HTTPURLResponse else { throw NetworkingError.badResponse }
+        if [401, 403].contains(httpResponse.statusCode) { throw NetworkingError.wrongCredentials }
+        guard (200...299).contains(httpResponse.statusCode) else { throw NetworkingError.badResponse }
 
         let loginResponse = try JSONDecoder().decode(LoginResponse.self, from: data)
         return loginResponse.token

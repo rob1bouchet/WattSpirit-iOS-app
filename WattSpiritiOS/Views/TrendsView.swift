@@ -12,7 +12,6 @@ struct TrendsView: View {
     @EnvironmentObject private var store: ConsumptionStore
     @EnvironmentObject private var weather: WeatherStore
 
-    @State private var layout = HeatmapLayout.week
     @State private var writtenSummary: String?
 
     var body: some View {
@@ -20,15 +19,9 @@ struct TrendsView: View {
             List {
                 if let report = store.report {
                     Section {
-                        Picker("Heat Map", selection: $layout) {
-                            ForEach(HeatmapLayout.allCases) { Text($0.rawValue).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets())
-                    }
-                    Section {
-                        HeatmapView(days: store.days, layout: layout).padding(.vertical, 4)
+                        HeatmapView(days: store.days).padding(.vertical, 4)
+                    } footer: {
+                        RefreshProblem()
                     }
                     if let forecast = report.forecast {
                         forecastSection(forecast, report: report)
@@ -47,10 +40,10 @@ struct TrendsView: View {
             .onChange(of: weather.temperatures) { _, temperatures in
                 Task { await store.recompute(tariff: tariffStore.settings, temperatures: temperatures) }
             }
-            .task(id: store.report?.findings) {
+            .task(id: store.report?.modelFacts) {
                 writtenSummary = nil
-                guard let findings = store.report?.findings else { return }
-                writtenSummary = await PatternWriter.summary(of: findings)
+                guard let facts = store.report?.modelFacts else { return }
+                writtenSummary = await PatternWriter.summary(of: facts)
             }
         }
     }
@@ -85,7 +78,7 @@ struct TrendsView: View {
             Text("Tomorrow")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Over the last \(forecast.testedDays) days, this forecast was off by \(EnergyFormatters.kWh(forecast.typicalErrorKWh)) on average.")
+                Text("Over the last \(forecast.testedDays) days, this forecast was off by \(EnergyFormatters.kWh(forecast.typicalErrorKWh)) on average. Today is left out until it ends.")
                 if weather.state == .failed {
                     Text("Weather isn’t available, so this uses past readings only.")
                 }
@@ -94,18 +87,17 @@ struct TrendsView: View {
         }
     }
 
+    @ViewBuilder
     private func patternsSection(_ report: TrendsReport) -> some View {
-        Section {
-            if let writtenSummary {
-                Text(writtenSummary)
-            } else {
-                ForEach(report.findings.prefix(3), id: \.self) { Text($0) }
-            }
-        } header: {
-            Text("Patterns")
-        } footer: {
-            if writtenSummary != nil {
-                Text("Summarized on this device by Apple Intelligence.")
+        if let text = writtenSummary ?? report.findings.first {
+            Section {
+                Text(text)
+            } header: {
+                Text("Patterns")
+            } footer: {
+                if writtenSummary != nil {
+                    Text("Summarized on this device by Apple Intelligence.")
+                }
             }
         }
     }
@@ -119,14 +111,14 @@ struct TrendsView: View {
                 LabeledContent("Typical Day", value: report.weekdayProfile.max { $0.medianWatts < $1.medianWatts }.map { EnergyFormatters.hour($0.hour) } ?? "")
             }
             NavigationLink { AlwaysOnView(report: report) } label: {
-                LabeledContent("Always On", value: EnergyFormatters.watts(report.alwaysOnWatts))
+                LabeledContent("Always On", value: EnergyFormatters.power(report.alwaysOnWatts))
             }
             NavigationLink { OffPeakView(report: report) } label: {
                 LabeledContent("Off-Peak Use", value: EnergyFormatters.percent(report.offPeakShare))
             }
             if let fit = report.temperatureFit {
                 NavigationLink { TemperatureView(fit: fit) } label: {
-                    LabeledContent("Temperature", value: fit.correlation < -0.4 ? "Strong Link" : "Weak Link")
+                    LabeledContent("Temperature", value: EnergyFormatters.percent(fit.correlation * fit.correlation))
                 }
             }
         }

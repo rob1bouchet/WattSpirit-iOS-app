@@ -14,11 +14,12 @@ final class ConsumptionStore: ObservableObject {
     @Published private(set) var report: TrendsReport?
     @Published private(set) var isLoading = false
     @Published private(set) var errorMessage: String?
+    @Published private(set) var loadedAt: Date?
 
     private var samples: [PowerSample] = []
     private var loadedStart: Date?
-    private var loadedAt: Date?
     private var generation = 0
+    private var latestRecompute = 0
     private let networking = NetworkingManager()
 
     func load(
@@ -68,20 +69,22 @@ final class ConsumptionStore: ObservableObject {
 
     func recompute(tariff: TariffSettings, temperatures: [Date: Double]) async {
         guard !samples.isEmpty else { return }
-        let requested = generation
+        latestRecompute += 1
+        let requested = latestRecompute
         let samples = samples
         let result = await Task.detached {
             let days = EnergyAnalysis.dayRecords(samples: samples, tariff: tariff)
             let curve = EnergyAnalysis.curve(samples: samples, from: Calendar.current.startOfDay(for: .now))
             return (days, curve, EnergyAnalysis.report(days: days, temperatures: temperatures))
         }.value
-        guard requested == generation else { return }
+        guard requested == latestRecompute else { return }
         (days, todayCurve, report) = result
     }
 
     /// Clears one account's readings so the next one never sees them.
     func reset() {
         generation += 1
+        latestRecompute += 1
         samples = []
         days = []
         todayCurve = []
