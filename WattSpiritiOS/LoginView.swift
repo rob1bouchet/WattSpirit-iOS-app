@@ -28,8 +28,8 @@ struct LoginView: View {
                 if let errorMessage {
                     Section {
                         Text(errorMessage)
-                            .foregroundStyle(.red)
                             .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                 }
 
@@ -39,11 +39,8 @@ struct LoginView: View {
                     } label: {
                         HStack {
                             Spacer()
-                            if isSigningIn {
-                                ProgressView()
-                            } else {
-                                Text("Sign In")
-                            }
+                            if isSigningIn { ProgressView() }
+                            else { Text("Continue") }
                             Spacer()
                         }
                     }
@@ -51,6 +48,7 @@ struct LoginView: View {
                 }
             }
             .navigationTitle("WattSpirit")
+            .navigationBarTitleDisplayMode(.large)
         }
     }
 

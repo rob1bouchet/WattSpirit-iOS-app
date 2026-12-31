@@ -8,9 +8,14 @@ import SwiftUI
 struct MainTabView: View {
     var body: some View {
         TabView {
-            ConsumptionView()
+            PeriodView()
                 .tabItem {
-                    Label("Consumption", systemImage: "chart.xyaxis.line")
+                    Label("Summary", systemImage: "gauge.with.needle")
+                }
+
+            TrendsView()
+                .tabItem {
+                    Label("Trends", systemImage: "square.grid.3x3")
                 }
 
             SettingsView()
@@ -25,4 +30,5 @@ struct MainTabView: View {
     MainTabView()
         .environmentObject(SessionStore())
         .environmentObject(TariffSettingsStore())
+        .environmentObject(ConsumptionStore())
 }

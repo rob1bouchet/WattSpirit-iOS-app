@@ -9,6 +9,7 @@ import SwiftUI
 struct WattSpiritiOSApp: App {
     @StateObject private var session = SessionStore()
     @StateObject private var tariffStore = TariffSettingsStore()
+    @StateObject private var consumptionStore = ConsumptionStore()
 
     var body: some Scene {
         WindowGroup {
@@ -21,6 +22,7 @@ struct WattSpiritiOSApp: App {
             }
             .environmentObject(session)
             .environmentObject(tariffStore)
+            .environmentObject(consumptionStore)
         }
     }
 }

@@ -9,7 +9,7 @@ struct SettingsView: View {
     @EnvironmentObject private var session: SessionStore
     @EnvironmentObject private var tariffStore: TariffSettingsStore
 
-  @State private var peakRateText = ""
+    @State private var peakRateText = ""
     @State private var offPeakRateText = ""
     @State private var offPeakStart = Date()
     @State private var offPeakEnd = Date()
@@ -18,45 +18,24 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("HP — €/kWh", text: $peakRateText)
+                Section("Rates") {
+                    TextField("HP (€/kWh)", text: $peakRateText)
                         .keyboardType(.decimalPad)
-                        .textInputAutocapitalization(.never)
-                    TextField("HC — €/kWh", text: $offPeakRateText)
+                    TextField("HC (€/kWh)", text: $offPeakRateText)
                         .keyboardType(.decimalPad)
-                        .textInputAutocapitalization(.never)
-                } header: {
-                    Text("Tariff rates")
-                } footer: {
-                    Text("Enter the unit prices from your energy contract. The app estimates costs by assigning each minute sample to HP or HC using the window below.")
+                }
+
+                Section("Off-peak hours") {
+                    DatePicker("From", selection: $offPeakStart, displayedComponents: .hourAndMinute)
+                    DatePicker("To", selection: $offPeakEnd, displayedComponents: .hourAndMinute)
                 }
 
                 Section {
-                    DatePicker("HC starts", selection: $offPeakStart, displayedComponents: .hourAndMinute)
-                    DatePicker("HC ends", selection: $offPeakEnd, displayedComponents: .hourAndMinute)
-                } header: {
-                    Text("Heures creuses window")
-                } footer: {
-                    Text("Typical French contracts use overnight HC (for example 22:00–06:00). Intervals that cross midnight are supported.")
+                    Button("Save") { saveTariff() }
+                        .disabled(!canSave)
                 }
 
                 Section {
-                    Button("Save tariff") {
-                        saveTariff()
-                    }
-                    .disabled(!canSave)
-
-                    LabeledContent("Preview (100 kWh HP)") {
-                        Text(EnergyFormatters.currency(previewPeakCost, code: tariffStore.settings.currencyCode))
-                            .foregroundStyle(.secondary)
-                    }
-                    LabeledContent("Preview (100 kWh HC)") {
-                        Text(EnergyFormatters.currency(previewOffPeakCost, code: tariffStore.settings.currencyCode))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Section("Account") {
                     Button("Sign Out", role: .destructive) {
                         showSignOutConfirm = true
                     }
@@ -64,11 +43,10 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
             .onAppear(perform: loadFieldsFromStore)
+            .onDisappear(perform: saveTariffIfValid)
             .alert("Sign out?", isPresented: $showSignOutConfirm) {
                 Button("Sign Out", role: .destructive) { session.signOut() }
                 Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("You will need to sign in again to load consumption data.")
             }
         }
     }
@@ -78,20 +56,16 @@ struct SettingsView: View {
             && Double(offPeakRateText.replacingOccurrences(of: ",", with: ".")) != nil
     }
 
-    private var previewPeakCost: Double {
-        (Double(peakRateText.replacingOccurrences(of: ",", with: ".")) ?? 0) * 100
-    }
-
-    private var previewOffPeakCost: Double {
-        (Double(offPeakRateText.replacingOccurrences(of: ",", with: ".")) ?? 0) * 100
-    }
-
     private func loadFieldsFromStore() {
         let settings = tariffStore.settings
         peakRateText = String(format: "%.4f", settings.peakRatePerKWh)
         offPeakRateText = String(format: "%.4f", settings.offPeakRatePerKWh)
         offPeakStart = dateFromMinutes(settings.offPeakStartMinutes)
         offPeakEnd = dateFromMinutes(settings.offPeakEndMinutes)
+    }
+
+    private func saveTariffIfValid() {
+        if canSave { saveTariff() }
     }
 
     private func saveTariff() {
