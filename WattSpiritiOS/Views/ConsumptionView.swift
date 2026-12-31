@@ -66,6 +66,9 @@ struct ConsumptionView: View {
             .onAppear {
                 viewModel.applyPeriodDefaults()
             }
+            .onChange(of: tariffStore.settings) { _, newValue in
+                viewModel.refreshEstimates(tariff: newValue)
+            }
         }
     }
 

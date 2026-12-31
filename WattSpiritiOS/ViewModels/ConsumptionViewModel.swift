@@ -58,6 +58,13 @@ final class ConsumptionViewModel: ObservableObject {
         }
     }
 
+    func refreshEstimates(tariff: TariffSettings) {
+        guard !samples.isEmpty else { return }
+        summary = ConsumptionAnalytics.summary(samples: samples, tariff: tariff)
+        dailyBuckets = ConsumptionAnalytics.dailyBuckets(samples: samples, tariff: tariff)
+        monthlyBuckets = ConsumptionAnalytics.monthlyBuckets(samples: samples, tariff: tariff)
+    }
+
     func resolvedInterval(calendar: Calendar = .current) -> DateInterval {
         if let preset = period.dateInterval() {
             return preset
