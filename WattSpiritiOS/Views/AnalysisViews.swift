@@ -24,7 +24,7 @@ private struct AnalysisPage<ChartContent: View, Rows: View>: View {
                         Text(caption).font(.subheadline).foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)
-                    chart.frame(height: 240)
+                    chart.frame(height: 240).dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 }
                 .padding(.vertical, 4)
             } footer: {

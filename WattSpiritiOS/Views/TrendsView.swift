@@ -61,7 +61,7 @@ struct TrendsView: View {
                         .foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
-                ForecastChart(days: report.days.suffix(13), forecast: forecast).frame(height: 120)
+                ForecastChart(days: report.days.suffix(13), forecast: forecast).frame(height: 120).dynamicTypeSize(...DynamicTypeSize.xxLarge)
             }
             .padding(.vertical, 4)
 

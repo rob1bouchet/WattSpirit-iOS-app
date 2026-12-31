@@ -19,6 +19,7 @@ struct PeriodView: View {
     @EnvironmentObject private var store: ConsumptionStore
     @EnvironmentObject private var weather: WeatherStore
 
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var scope = Scope.week
     @State private var selectedDate: Date?
 
@@ -40,7 +41,7 @@ struct PeriodView: View {
                     Section {
                         VStack(alignment: .leading, spacing: 16) {
                             headline
-                            chart.frame(height: 200)
+                            chart.frame(height: 200).dynamicTypeSize(...DynamicTypeSize.accessibility1)
                         }
                         .padding(.vertical, 4)
                     } footer: {
@@ -118,9 +119,9 @@ struct PeriodView: View {
             .chartXSelection(value: $selectedDate)
             .chartXScale(domain: dayDomain)
             .chartXAxis {
-                AxisMarks(values: .stride(by: .hour, count: 6)) {
+                AxisMarks(values: .stride(by: .hour, count: 6)) { value in
                     AxisGridLine()
-                    AxisValueLabel(format: .dateTime.hour())
+                    AxisValueLabel { value.as(Date.self).map { Text(EnergyFormatters.hour(of: $0)) } }
                 }
             }
             .chartYAxisLabel("kW")
@@ -133,7 +134,7 @@ struct PeriodView: View {
             .chartXSelection(value: $selectedDate)
             .chartXAxis {
                 AxisMarks(values: .stride(by: .day)) {
-                    AxisValueLabel(format: .dateTime.weekday(.abbreviated), centered: true)
+                    AxisValueLabel(format: .dateTime.weekday(typeSize > .xLarge ? .narrow : .abbreviated), centered: true)
                 }
             }
             .chartYAxisLabel("kWh")

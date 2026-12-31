@@ -49,6 +49,12 @@ enum EnergyFormatters {
 
     static func hour(_ hour: Int) -> String {
         let date = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: .now) ?? .now
-        return date.formatted(.dateTime.hour())
+        return self.hour(of: date)
+    }
+
+    static func hour(of date: Date) -> String {
+        let text = date.formatted(.dateTime.hour())
+        // English with a 24-hour clock gives a bare "19", which doesn't read as a time.
+        return text.allSatisfy(\.isNumber) ? date.formatted(date: .omitted, time: .shortened) : text
     }
 }
