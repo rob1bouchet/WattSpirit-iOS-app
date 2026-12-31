@@ -55,10 +55,6 @@ private extension [DayRecord] {
     }
 }
 
-private func longDate(_ date: Date) -> String {
-    date.formatted(.dateTime.weekday(.wide).day().month(.wide))
-}
-
 private let trendStroke = StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round)
 
 struct DailyUseView: View {
@@ -71,7 +67,7 @@ struct DailyUseView: View {
         AnalysisPage(
             title: "Daily Use",
             value: EnergyFormatters.kWh(selected?.totalKWh ?? report.averageKWh),
-            caption: selected.map { longDate($0.day) } ?? String(localized: "Average over \(report.days.count) days"),
+            caption: selected.map { EnergyFormatters.longDate($0.day) } ?? String(localized: "Average over \(report.days.count) days"),
             note: "Bars show each day. The line is the 7-day average."
         ) {
             Chart {
@@ -102,7 +98,7 @@ struct DailyUseView: View {
                         LabeledContent {
                             Text(EnergyFormatters.kWh(day.totalKWh))
                         } label: {
-                            Text(longDate(day.day))
+                            Text(EnergyFormatters.longDate(day.day))
                             Text("Expected \(EnergyFormatters.kWh(day.expectedKWh))")
                         }
                     }
@@ -193,7 +189,7 @@ struct AlwaysOnView: View {
         AnalysisPage(
             title: "Always On",
             value: EnergyFormatters.power(selected?.alwaysOnWatts ?? report.alwaysOnWatts),
-            caption: selected.map { longDate($0.day) } ?? String(localized: "Typical over the last 14 days"),
+            caption: selected.map { EnergyFormatters.longDate($0.day) } ?? String(localized: "Typical over the last 14 days"),
             note: "The power your home rarely drops below, such as the fridge, router and devices on standby. Electric heating can raise it in winter."
         ) {
             Chart {

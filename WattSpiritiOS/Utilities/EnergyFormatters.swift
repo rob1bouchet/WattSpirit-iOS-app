@@ -34,6 +34,19 @@ enum EnergyFormatters {
         ((value / 10).rounded() * 10).formatted(.currency(code: code).precision(.fractionLength(0)))
     }
 
+    /// Capitalized for use as a title, which matters in French.
+    static func longDate(_ date: Date) -> String {
+        var style = Date.FormatStyle.dateTime.weekday(.wide).day().month(.wide)
+        style.capitalizationContext = .beginningOfSentence
+        return date.formatted(style)
+    }
+
+    static func month(_ date: Date) -> String {
+        var style = Date.FormatStyle.dateTime.month(.wide).year()
+        style.capitalizationContext = .beginningOfSentence
+        return date.formatted(style)
+    }
+
     static func hour(_ hour: Int) -> String {
         let date = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: .now) ?? .now
         return date.formatted(.dateTime.hour())

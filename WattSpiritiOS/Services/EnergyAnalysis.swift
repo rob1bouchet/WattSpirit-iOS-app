@@ -251,8 +251,10 @@ enum EnergyAnalysis {
 
     // MARK: - Forecast
 
-    /// Picks whichever of two models was closer over the last three weeks:
-    /// a small regression, or the average of the same weekday.
+    private enum Method: CaseIterable { case regression, sameWeekday, lastDay, lastThreeDays }
+
+    /// Replays up to five weeks with a small regression and three simple guesses,
+    /// then uses whichever came closest. Shorter replays pick by luck.
     static func forecast(
         days: [DayRecord],
         temperatures: [Date: Double],
@@ -264,59 +266,66 @@ enum EnergyAnalysis {
               let tomorrow = calendar.date(byAdding: .day, value: 1, to: today),
               calendar.dateComponents([.day], from: last.day, to: tomorrow).day ?? 99 <= 3 else { return nil }
 
-        let known = temperatures[tomorrow] != nil
+        let usesWeather = temperatures[tomorrow] != nil
             && days.filter { temperatures[$0.day] != nil }.count >= days.count * 9 / 10
-        let usable = known ? temperatures : [:]
 
         // Today is still incomplete when tomorrow is predicted, so every
         // replayed day also leaves out the day just before it.
         func history(_ index: Int) -> ArraySlice<DayRecord> { days[..<max(0, index - 1)] }
+        func inputs(_ history: ArraySlice<DayRecord>, _ target: Date) -> [Double]? {
+            features(history, target: target, temperatures: usesWeather ? temperatures : nil, calendar: calendar)
+        }
         let rows: [(index: Int, x: [Double], y: Double)] = days.indices.compactMap { index in
-            features(history(index), target: days[index].day, temperatures: usable, required: known, calendar: calendar)
-                .map { (index, $0, days[index].totalKWh) }
+            inputs(history(index), days[index].day).map { (index, $0, days[index].totalKWh) }
         }
 
-        var regressionErrors: [Double] = []
-        var weekdayErrors: [Double] = []
-        for row in rows where row.index >= days.count - 21 {
-            let training = rows.filter { $0.index <= row.index - 2 }
-            guard training.count >= 14,
-                  let weights = solve(training.map(\.x), training.map(\.y)),
-                  let simple = sameWeekday(history(row.index), target: days[row.index].day, calendar: calendar) else { continue }
-            regressionErrors.append(abs(dot(weights, row.x) - row.y))
-            weekdayErrors.append(abs(simple - row.y))
+        func predict(_ method: Method, target: Date, history: ArraySlice<DayRecord>, rowsBefore limit: Int) -> Double? {
+            switch method {
+            case .regression:
+                let training = rows.prefix { $0.index < limit }
+                guard training.count >= 14, let x = inputs(history, target),
+                      let weights = solve(training.map(\.x), training.map(\.y)) else { return nil }
+                return dot(weights, x)
+            case .sameWeekday:
+                let weekday = calendar.component(.weekday, from: target)
+                let matches = history.filter { calendar.component(.weekday, from: $0.day) == weekday }.suffix(4)
+                return matches.isEmpty ? nil : mean(matches.map(\.totalKWh))
+            case .lastDay:
+                return history.last?.totalKWh
+            case .lastThreeDays:
+                return history.isEmpty ? nil : mean(history.suffix(3).map(\.totalKWh))
+            }
         }
-        guard regressionErrors.count >= 7 else { return nil }
 
-        let useRegression = mean(regressionErrors) <= mean(weekdayErrors)
-        let expected: Double?
-        if useRegression {
-            let x = features(days[...], target: tomorrow, temperatures: usable, required: known, calendar: calendar)
-            let weights = solve(rows.map(\.x), rows.map(\.y))
-            expected = x.flatMap { x in weights.map { dot($0, x) } }
-        } else {
-            expected = sameWeekday(days[...], target: tomorrow, calendar: calendar)
+        // Earlier days don't leave the regression enough to learn from.
+        let replayed = rows.map(\.index).filter { $0 >= max(days.count - 35, 24) }
+        let tested = Method.allCases.compactMap { method -> (method: Method, errors: [Double])? in
+            let errors = replayed.compactMap { index in
+                predict(method, target: days[index].day, history: history(index), rowsBefore: index - 1)
+                    .map { abs($0 - days[index].totalKWh) }
+            }
+            return errors.count == replayed.count && errors.count >= 7 ? (method, errors.sorted()) : nil
         }
-        guard let expected, expected.isFinite else { return nil }
+        guard let best = tested.min(by: { mean($0.errors) < mean($1.errors) }),
+              let expected = predict(best.method, target: tomorrow, history: days[...], rowsBefore: days.count),
+              expected.isFinite else { return nil }
 
-        let errors = (useRegression ? regressionErrors : weekdayErrors).sorted()
-        let margin = percentile(errors, 0.8)
+        let margin = percentile(best.errors, 0.8)
         return Forecast(
             day: tomorrow,
             expectedKWh: max(0, expected),
             lowKWh: max(0, expected - margin),
             highKWh: max(0, expected) + margin,
-            typicalErrorKWh: mean(errors),
-            testedDays: errors.count,
-            celsius: useRegression && known ? temperatures[tomorrow] : nil
+            typicalErrorKWh: mean(best.errors),
+            testedDays: best.errors.count,
+            celsius: best.method == .regression && usesWeather ? temperatures[tomorrow] : nil
         )
     }
 
     private static func features(
         _ history: ArraySlice<DayRecord>,
         target: Date,
-        temperatures: [Date: Double],
-        required: Bool,
+        temperatures: [Date: Double]?,
         calendar: Calendar
     ) -> [Double]? {
         guard history.count >= 7, let last = history.last else { return nil }
@@ -326,17 +335,11 @@ enum EnergyAnalysis {
             mean(history.suffix(7).map(\.totalKWh)),
             last.totalKWh
         ]
-        if required {
+        if let temperatures {
             guard let celsius = temperatures[target] else { return nil }
             x += [max(0, 17 - celsius), max(0, celsius - 24)]
         }
         return x
-    }
-
-    private static func sameWeekday(_ history: ArraySlice<DayRecord>, target: Date, calendar: Calendar) -> Double? {
-        let weekday = calendar.component(.weekday, from: target)
-        let matches = history.filter { calendar.component(.weekday, from: $0.day) == weekday }.suffix(4)
-        return matches.isEmpty ? nil : mean(matches.map(\.totalKWh))
     }
 
     /// Ridge least squares through the normal equations.

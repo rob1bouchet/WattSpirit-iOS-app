@@ -108,7 +108,7 @@ struct HeatmapView: View {
         switch layout {
         case .hours: String(localized: "Average Week")
         case .weeks: String(localized: "Last \(days.count) Days")
-        case .months: month(monthOffset).formatted(.dateTime.month(.wide).year())
+        case .months: EnergyFormatters.month(month(monthOffset))
         }
     }
 
@@ -256,7 +256,7 @@ struct HeatmapView: View {
 
     private func cell(_ record: DayRecord?, levels: Levels, number: Int? = nil) -> Cell? {
         guard let record else { return nil }
-        let date = record.day.formatted(.dateTime.weekday(.wide).day().month(.wide))
+        let date = EnergyFormatters.longDate(record.day)
         return Cell(
             title: record.isComplete ? date : String(localized: "\(date), partial"),
             kWh: record.totalKWh,
@@ -339,7 +339,7 @@ struct HeatmapView: View {
 
     // MARK: - Dates
 
-    private var weekdays: [String] { fromFirstWeekday(calendar.standaloneWeekdaySymbols) }
+    private var weekdays: [String] { fromFirstWeekday(calendar.standaloneWeekdaySymbols).map(\.localizedCapitalized) }
     private var shortWeekdays: [String] { fromFirstWeekday(calendar.shortStandaloneWeekdaySymbols) }
 
     private func fromFirstWeekday(_ symbols: [String]) -> [String] {

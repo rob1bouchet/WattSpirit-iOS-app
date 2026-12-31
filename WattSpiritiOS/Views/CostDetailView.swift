@@ -26,7 +26,7 @@ struct CostDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func row(_ title: String, energy: Double, cost: Double) -> some View {
+    private func row(_ title: LocalizedStringKey, energy: Double, cost: Double) -> some View {
         LabeledContent {
             Text(EnergyFormatters.currency(cost, code: tariffStore.settings.currencyCode))
         } label: {

@@ -89,7 +89,7 @@ struct PeriodView: View {
 
     private var headlineCaption: String {
         if let selectedDay {
-            let date = selectedDay.day.formatted(.dateTime.weekday(.wide).day().month(.wide))
+            let date = EnergyFormatters.longDate(selectedDay.day)
             return calendar.isDateInToday(selectedDay.day) ? String(localized: "\(date), so far") : date
         }
         if let selectedPoint { return selectedPoint.time.formatted(date: .omitted, time: .shortened) }
