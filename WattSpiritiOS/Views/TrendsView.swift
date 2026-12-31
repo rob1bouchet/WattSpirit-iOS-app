@@ -40,10 +40,10 @@ struct TrendsView: View {
             .onChange(of: weather.temperatures) { _, temperatures in
                 Task { await store.recompute(tariff: tariffStore.settings, temperatures: temperatures) }
             }
-            .task(id: store.report?.modelFacts) {
+            .task(id: store.report?.findings) {
                 writtenSummary = nil
-                guard let facts = store.report?.modelFacts else { return }
-                writtenSummary = await PatternWriter.summary(of: facts)
+                guard let findings = store.report?.findings else { return }
+                writtenSummary = await PatternWriter.summary(of: findings)
             }
         }
     }
@@ -118,7 +118,7 @@ struct TrendsView: View {
             }
             if let fit = report.temperatureFit {
                 NavigationLink { TemperatureView(fit: fit) } label: {
-                    LabeledContent("Temperature", value: EnergyFormatters.percent(fit.correlation * fit.correlation))
+                    LabeledContent("Temperature", value: "\(EnergyFormatters.kWh(abs(fit.slope)))/°C")
                 }
             }
         }

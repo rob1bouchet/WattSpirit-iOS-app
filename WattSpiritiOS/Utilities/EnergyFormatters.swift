@@ -7,13 +7,13 @@ import Foundation
 
 enum EnergyFormatters {
     static func kWh(_ value: Double) -> String {
-        "\(value.formatted(.number.precision(.fractionLength(1)))) kWh"
+        "\(value.formatted(.number.precision(.fractionLength(1))))\u{A0}kWh"
     }
 
     static func power(_ watts: Double) -> String {
         watts < 1000
-            ? "\(watts.formatted(.number.precision(.fractionLength(0)))) W"
-            : "\((watts / 1000).formatted(.number.precision(.fractionLength(1)))) kW"
+            ? "\(watts.formatted(.number.precision(.fractionLength(0))))\u{A0}W"
+            : "\((watts / 1000).formatted(.number.precision(.fractionLength(1))))\u{A0}kW"
     }
 
     static func percent(_ value: Double) -> String {

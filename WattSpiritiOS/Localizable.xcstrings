@@ -1,6 +1,26 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ accounts for %@ of use." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La plage %1$@ représente %2$@ de la consommation."
+          }
+        }
+      }
+    },
+    "%@ is usually the heaviest day, at %@." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ est généralement la journée la plus chargée, avec %2$@."
+          }
+        }
+      }
+    },
     "%@ used %@ less than expected." : {
       "localizations" : {
         "en" : {
@@ -119,22 +139,22 @@
         }
       }
     },
-    "Average Week" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Semaine moyenne"
-          }
-        }
-      }
-    },
     "Average over %lld days" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Moyenne sur %lld jours"
+          }
+        }
+      }
+    },
+    "Average Week" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Semaine moyenne"
           }
         }
       }
@@ -459,6 +479,12 @@
         }
       }
     },
+    "kW" : {
+      "shouldTranslate" : false
+    },
+    "kWh" : {
+      "shouldTranslate" : false
+    },
     "Last %lld Days" : {
       "localizations" : {
         "fr" : {
@@ -645,16 +671,6 @@
         }
       }
     },
-    "On weekdays, use usually peaks around %@." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En semaine, le pic se situe généralement vers %@."
-          }
-        }
-      }
-    },
     "Over the last %lld days, this forecast was off by %@ on average. Today is left out until it ends." : {
       "localizations" : {
         "en" : {
@@ -717,22 +733,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Puissance"
-          }
-        }
-      }
-    },
-    "Power rarely drops below %@, which is %@ of recent use." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Power rarely drops below %1$@, which is %2$@ of recent use."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La puissance descend rarement sous %1$@, soit %2$@ de la consommation récente."
           }
         }
       }
@@ -1232,12 +1232,6 @@
           }
         }
       }
-    },
-    "kW" : {
-      "shouldTranslate" : false
-    },
-    "kWh" : {
-      "shouldTranslate" : false
     },
     "°C" : {
       "shouldTranslate" : false

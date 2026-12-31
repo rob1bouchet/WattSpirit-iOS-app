@@ -122,8 +122,6 @@ enum EnergyAnalysis {
         let unusual = unusualDays(days: days, fit: fit)
         let weekdayProfile = profile(weekdays)
 
-        let findings = findings(weekdays: weekdays, weekends: weekends, recentChange: recentChange, fit: fit, unusual: unusual)
-
         return TrendsReport(
             days: days,
             rollingAverage: days.indices.dropFirst(6).map {
@@ -140,8 +138,10 @@ enum EnergyAnalysis {
             alwaysOnWatts: alwaysOn,
             alwaysOnShare: alwaysOnShare,
             offPeakShare: split.offPeakKWh / max(split.totalKWh, 0.01),
-            findings: findings,
-            modelFacts: findings + routineFacts(profile: weekdayProfile, alwaysOn: alwaysOn, share: alwaysOnShare)
+            findings: findings(
+                days: days, weekdays: weekdays, weekends: weekends,
+                recentChange: recentChange, fit: fit, unusual: unusual, calendar: calendar
+            )
         )
     }
 
@@ -207,8 +207,8 @@ enum EnergyAnalysis {
     }
 
     private static func findings(
-        weekdays: [DayRecord], weekends: [DayRecord], recentChange: Double?,
-        fit: TemperatureFit?, unusual: [UnusualDay]
+        days: [DayRecord], weekdays: [DayRecord], weekends: [DayRecord], recentChange: Double?,
+        fit: TemperatureFit?, unusual: [UnusualDay], calendar: Calendar
     ) -> [String] {
         var result: [String] = []
         if let recentChange, abs(recentChange) >= 0.05 {
@@ -237,15 +237,18 @@ enum EnergyAnalysis {
                 ? String(localized: "\(date) used \(amount) more than expected.")
                 : String(localized: "\(date) used \(amount) less than expected."))
         }
-        return result
-    }
-
-    private static func routineFacts(profile: [HourBand], alwaysOn: Double, share: Double) -> [String] {
-        var result: [String] = []
-        if let busiest = profile.max(by: { $0.medianWatts < $1.medianWatts }) {
-            result.append(String(localized: "On weekdays, use usually peaks around \(EnergyFormatters.hour(busiest.hour))."))
+        let averages = Dictionary(grouping: days) { calendar.component(.weekday, from: $0.day) }
+            .mapValues { mean($0.map(\.totalKWh)) }
+        if let heaviest = averages.max(by: { $0.value < $1.value }),
+           heaviest.value > mean(days.map(\.totalKWh)) * 1.08 {
+            let name = calendar.standaloneWeekdaySymbols[heaviest.key - 1].localizedCapitalized
+            result.append(String(localized: "\(name) is usually the heaviest day, at \(EnergyFormatters.kWh(heaviest.value))."))
         }
-        result.append(String(localized: "Power rarely drops below \(EnergyFormatters.power(alwaysOn)), which is \(EnergyFormatters.percent(share)) of recent use."))
+        let evening = days.reduce(0) { $0 + $1.hourlyKWh[18..<23].reduce(0, +) } / max(EnergyTotals(days).totalKWh, 0.01)
+        if evening > 0.25 {
+            let hours = "\(EnergyFormatters.hour(18))–\(EnergyFormatters.hour(23))"
+            result.append(String(localized: "\(hours) accounts for \(EnergyFormatters.percent(evening)) of use."))
+        }
         return result
     }
 

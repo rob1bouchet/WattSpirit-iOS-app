@@ -238,7 +238,7 @@ struct HeatmapView: View {
 
     private func labelled(_ labels: [String], @ViewBuilder content: () -> some View) -> some View {
         HStack(spacing: spacing) {
-            VStack(spacing: spacing) {
+            VStack(alignment: .leading, spacing: spacing) {
                 ForEach(labels.indices, id: \.self) { index in
                     Text(labels[index]).lineLimit(1).minimumScaleFactor(0.7).frame(maxHeight: .infinity)
                 }

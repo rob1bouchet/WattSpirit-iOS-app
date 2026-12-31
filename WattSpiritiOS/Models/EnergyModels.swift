@@ -122,8 +122,6 @@ struct TrendsReport: Hashable, Sendable {
     let alwaysOnWatts: Double
     let alwaysOnShare: Double
     let offPeakShare: Double
-    /// Shown as written. Leaves out what the analysis rows already say.
+    /// Most telling first. Leaves out what the analysis rows already say.
     let findings: [String]
-    /// Everything measured, for the on-device model to connect.
-    let modelFacts: [String]
 }
