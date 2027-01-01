@@ -1,51 +1,74 @@
 //
-//  ContentView.swift
+//  LoginView.swift
 //  WattSpiritiOS
-//
-//  Created by Robin Bouchet on 17/05/2025.
 //
 
 import SwiftUI
 
 struct LoginView: View {
-    
-    @State private var username: String = ""
-    @State private var password: String = ""
-    @State private var errorMessage: String = ""
-    @EnvironmentObject private var navigationManager: NavigationManager
+    @EnvironmentObject private var session: SessionStore
+
+    @State private var username = ""
+    @State private var password = ""
+    @State private var errorMessage: String?
+    @State private var isSigningIn = false
 
     var body: some View {
-        VStack(spacing: 16) {
-            TextField("Username", text: $username)
-                .textFieldStyle(.roundedBorder)
-                .autocapitalization(.none)
-
-            SecureField("Password", text: $password)
-                .textFieldStyle(.roundedBorder)
-
-            if !errorMessage.isEmpty {
-                Text(errorMessage)
-                    .foregroundColor(.red)
-            }
-
-            Button("Login") {
-                Task {
-                    do {
-                        try await NetworkingManager().login(username: username, password: password)
-                        navigationManager.navigate(to: .data)
-                    } catch {
-                        errorMessage = "Login failed: \(error.localizedDescription)"
-                        print("Login failed: \(error)")
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Username", text: $username)
+                        .textContentType(.username)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    SecureField("Password", text: $password)
+                        .textContentType(.password)
+                } footer: {
+                    if let errorMessage {
+                        Text(errorMessage).foregroundStyle(.red)
                     }
                 }
+
+                Section {
+                    Button {
+                        Task { await signIn() }
+                    } label: {
+                        HStack {
+                            Spacer()
+                            if isSigningIn { ProgressView() }
+                            else { Text("Sign In") }
+                            Spacer()
+                        }
+                    }
+                    .disabled(username.isEmpty || password.isEmpty || isSigningIn)
+                }
+
+                Section {
+                    Button("Explore Sample Data") { session.enterSampleMode() }
+                } footer: {
+                    Text("See the app with a made-up home. No account needed.")
+                }
             }
-            .buttonStyle(.borderedProminent)
+            .navigationTitle("WattSpirit")
+            .navigationBarTitleDisplayMode(.large)
         }
-        .padding()
+    }
+
+    private func signIn() async {
+        isSigningIn = true
+        errorMessage = nil
+        defer { isSigningIn = false }
+
+        do {
+            let token = try await NetworkingManager().login(username: username, password: password)
+            session.setToken(token)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 }
 
 #Preview {
     LoginView()
-        .environmentObject(NavigationManager())
+        .environmentObject(SessionStore())
 }
